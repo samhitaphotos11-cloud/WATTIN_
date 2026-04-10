@@ -51,66 +51,55 @@ const ML_HEADERS = { 'Content-Type': 'application/json', 'ngrok-skip-browser-war
 // ── Range/Energy prediction  (/energy/predict) ──────────────────────────────
 // Fields required (confirmed): soc_percent, battery_capacity_kwh, distance_km
 export async function predictRange({ soc, battery_capacity, distance }) {
-  try {
-    const res = await fetch(`${ML_BASE}/energy/predict`, {
-      method: 'POST',
-      headers: ML_HEADERS,
-      body: JSON.stringify({
-        soc_percent:          soc,
-        battery_capacity_kwh: battery_capacity,
-        distance_km:          distance
-      }),
-    });
-    if (!res.ok) throw new Error(`/energy/predict ${res.status}`);
-    const d = await res.json();
-    if (d.status === 'error' || d.status === 'fail') throw new Error(d.message || 'ML Backend returned an error');
+  const res = await fetch(`${ML_BASE}/energy/predict`, {
+    method: 'POST',
+    headers: ML_HEADERS,
+    body: JSON.stringify({
+      soc_percent:          soc,
+      battery_capacity_kwh: battery_capacity,
+      distance_km:          distance
+    }),
+  });
+  if (!res.ok) throw new Error(`Energy API unavailable or returned ${res.status}`);
+  const d = await res.json();
+  if (d.status === 'error' || d.status === 'fail') throw new Error(d.message || 'ML Backend returned an error');
+  
+  // Derive arrival_soc from energy fields returned by API
+  const remainingEnergy = (d.energy_available_kwh ?? 0) - (d.energy_needed_kwh ?? 0);
+  const arrival_soc = battery_capacity > 0
+    ? Math.max(0, (remainingEnergy / battery_capacity) * 100)
+    : 0;
     
-
-    // Derive arrival_soc from energy fields returned by API
-    const remainingEnergy = (d.energy_available_kwh ?? 0) - (d.energy_needed_kwh ?? 0);
-    const arrival_soc = battery_capacity > 0
-      ? Math.max(0, (remainingEnergy / battery_capacity) * 100)
-      : 0;
-      
-    return {
-      reachable:            d.can_reach ?? false,
-      arrival_soc:          parseFloat(arrival_soc.toFixed(1)),
-      remaining_range:      parseFloat((d.range_remaining_km ?? 0).toFixed(1)),
-      energy_consumed_kwh:  parseFloat((d.energy_needed_kwh ?? 0).toFixed(4)),
-      charge_status:        d.charge_status ?? '',
-      source: 'ml',
-    };
-  } catch (err) {
-    console.warn('Range ML API (/energy/predict) unavailable, using physics fallback:', err.message);
-    return rangePhysicsFallback({ soc, battery_capacity, distance });
-  }
+  return {
+    reachable:            d.can_reach ?? false,
+    arrival_soc:          parseFloat(arrival_soc.toFixed(1)),
+    remaining_range:      parseFloat((d.range_remaining_km ?? 0).toFixed(1)),
+    energy_consumed_kwh:  parseFloat((d.energy_needed_kwh ?? 0).toFixed(4)),
+    charge_status:        d.charge_status ?? '',
+    source: 'ml',
+  };
 }
 
 // ── Charging time prediction  (/evcs/predict) ────────────────────────────────
 // Fields required (confirmed): SOC_percent, target_SOC, battery_capacity_kWh, charger_power_kW
 export async function predictChargingTime({ arrival_soc, target_soc, battery_capacity, charger_power }) {
-  try {
-    const res = await fetch(`${ML_BASE}/evcs/predict`, {
-      method: 'POST',
-      headers: ML_HEADERS,
-      body: JSON.stringify({
-        SOC_percent:          arrival_soc,
-        target_SOC:           target_soc,
-        battery_capacity_kWh: battery_capacity,
-        charger_power_kW:     charger_power
-      }),
-    });
-    if (!res.ok) throw new Error(`/evcs/predict ${res.status}`);
-    const d = await res.json();
-    if (d.status === 'error' || d.status === 'fail') throw new Error(d.message || 'ML Backend returned an error');
-    return {
-      charging_time_minutes: parseFloat((d.charging_time_mins ?? 0).toFixed(2)),
-      source: 'ml',
-    };
-  } catch (err) {
-    console.warn('Charging time ML API (/evcs/predict) unavailable, using physics fallback:', err.message);
-    return chargingTimeFallback({ arrival_soc, target_soc, battery_capacity, charger_power });
-  }
+  const res = await fetch(`${ML_BASE}/evcs/predict`, {
+    method: 'POST',
+    headers: ML_HEADERS,
+    body: JSON.stringify({
+      SOC_percent:          arrival_soc,
+      target_SOC:           target_soc,
+      battery_capacity_kWh: battery_capacity,
+      charger_power_kW:     charger_power
+    }),
+  });
+  if (!res.ok) throw new Error(`Charging API unavailable or returned ${res.status}`);
+  const d = await res.json();
+  if (d.status === 'error' || d.status === 'fail') throw new Error(d.message || 'ML Backend returned an error');
+  return {
+    charging_time_minutes: parseFloat((d.charging_time_mins ?? 0).toFixed(2)),
+    source: 'ml',
+  };
 }
 
 // ── Combined helper (used by RoutePlanner) ────────────────────────────────────
@@ -135,36 +124,12 @@ export async function predictEV({ soc, battery_capacity, efficiency, distance, c
     energy_consumed_kwh:   rangeResult.energy_consumed_kwh,
     charging_time_minutes: chargeResult.charging_time_minutes,
     charge_status:         rangeResult.charge_status,
-    source: rangeResult.source === 'physics' && chargeResult.source === 'physics'
-      ? 'physics' : 'ml',
+    source: 'ml',
   };
 }
 
 // ── Physics fallbacks ─────────────────────────────────────────────────────────
-function rangePhysicsFallback({ soc, battery_capacity, efficiency = 180, distance }) {
-  const available_energy = (soc / 100) * battery_capacity;
-  const energy_needed    = (distance * efficiency) / 1000;
-  const remaining_energy = available_energy - energy_needed;
-  const remaining_range  = Math.max(0, (remaining_energy / battery_capacity) * (battery_capacity * 1000 / efficiency));
-  const arrival_soc      = Math.max(0, (remaining_energy / battery_capacity) * 100);
-  return {
-    reachable:           remaining_energy > 0,
-    arrival_soc:         parseFloat(arrival_soc.toFixed(1)),
-    remaining_range:     parseFloat(remaining_range.toFixed(1)),
-    energy_consumed_kwh: parseFloat(energy_needed.toFixed(2)),
-    charge_status:       remaining_energy > 0 ? 'Sufficient charge' : 'Insufficient charge',
-    source: 'physics',
-  };
-}
 
-function chargingTimeFallback({ arrival_soc = 0, target_soc = 80, battery_capacity, charger_power = 50 }) {
-  const energy_to_charge = ((target_soc - Math.min(arrival_soc, target_soc)) / 100) * battery_capacity;
-  const charging_time    = (energy_to_charge / charger_power) * 60;
-  return {
-    charging_time_minutes: parseFloat(charging_time.toFixed(0)),
-    source: 'physics',
-  };
-}
 
 
 export const CHARGING_STATIONS = stationsData;
