@@ -126,6 +126,23 @@ export default function RoutePlanner({ routeData, setRouteData }) {
     );
   };
 
+  const handleStartBlur = async () => {
+    if (!startInput.trim()) return;
+    try {
+      const coord = userGpsCoords
+        ? { ...userGpsCoords, name: 'Current Location' }
+        : await geocodePlace(startInput);
+      const stations = await findNearestStations(coord.lat, coord.lng, 5, 50);
+      if (stations.length > 0) {
+        setNearbyStations(stations);
+        setMapCenter([coord.lat, coord.lng]);
+        setMapBounds(null); // allow map to move to center
+      }
+    } catch(e) {
+      console.warn("Could not geocode on blur", e);
+    }
+  };
+
   const handlePlan = async () => {
     if (!startInput.trim() || !destInput.trim()) {
       setError('Please enter both start location and destination.');
@@ -156,15 +173,12 @@ export default function RoutePlanner({ routeData, setRouteData }) {
         temperature,
       });
 
-      let stations = [];
-      if (!mlResult.reachable || mlResult.arrival_soc < 15) {
-        const radiusKm = 50;
-        stations = await findNearestStations(startCoord.lat, startCoord.lng, 5, radiusKm);
-        if (stations.length === 0) {
-          stations = await findNearestStations(startCoord.lat, startCoord.lng, 5);
-        }
-        setNearbyStations(stations);
+      const radiusKm = 50;
+      let stations = await findNearestStations(startCoord.lat, startCoord.lng, 5, radiusKm);
+      if (stations.length === 0) {
+        stations = await findNearestStations(startCoord.lat, startCoord.lng, 5);
       }
+      setNearbyStations(stations);
 
       const tripData = {
         start: startCoord,
@@ -180,7 +194,6 @@ export default function RoutePlanner({ routeData, setRouteData }) {
 
       setRouteData(tripData);
       setResult(tripData);
-      setShowResultPopup(true);
 
       const lats = route.geometry.map(([lat]) => lat);
       const lngs = route.geometry.map(([, lng]) => lng);
@@ -251,6 +264,7 @@ export default function RoutePlanner({ routeData, setRouteData }) {
                         setGpsStatus('');
                       }
                     }}
+                    onBlur={handleStartBlur}
                     placeholder="e.g. Chennai, Tamil Nadu"
                   />
                   <button
