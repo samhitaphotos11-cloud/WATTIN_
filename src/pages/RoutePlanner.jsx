@@ -649,7 +649,8 @@ export default function RoutePlanner({ routeData, setRouteData }) {
                <span className="material-symbols-outlined" style={{ fontSize: 22, color: 'var(--primary)' }}>qr_code_2</span>
                <h2>
                  {qrPhase === 'entry' ? 'Entry Authorization' : 
-                  qrPhase === 'charging' ? 'Charging Session' : 
+                  qrPhase === 'charging_started' ? 'Charging in Progress' : 
+                  qrPhase === 'charging_successful' ? 'Session Completed' :
                   'Exit & Payment'}
                </h2>
             </div>
@@ -669,16 +670,16 @@ export default function RoutePlanner({ routeData, setRouteData }) {
                     <span>Booking ID: {bookingId.split('-')[0].toUpperCase()}</span>
                     <span>Reserved: {bookingTime?.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})} (Valid 30m)</span>
                  </div>
-                 <button className={styles.mockPayBtn} onClick={() => setQrPhase('charging')}>
+                 <button className={styles.mockPayBtn} onClick={() => setQrPhase('charging_started')}>
                     Simulate Scan & Start Charging
                  </button>
               </div>
-            ) : qrPhase === 'charging' ? (
+            ) : qrPhase === 'charging_started' ? (
               <div className={styles.modalBody} style={{textAlign: 'center', padding: '20px 0'}}>
-                 <div className={styles.successCircle}>
-                    <span className="material-symbols-outlined" style={{ fontSize: 32, color: 'var(--primary)' }}>check_circle</span>
+                 <div className={styles.successCircle} style={{borderColor: 'var(--primary)', color: 'var(--primary)'}}>
+                    <span className="material-symbols-outlined" style={{ fontSize: 32 }}>ev_charger</span>
                  </div>
-                 <h3 className={styles.successMsg}>Charging Started Successfully!</h3>
+                 <h3 className={styles.successMsg} style={{color: 'var(--primary)'}}>Charging Started!</h3>
                  <p className={styles.modalText}>
                    The charger at <strong>{selectedBillingStation.name}</strong> is now active. 
                    Real-time monitoring is available in your vehicle dashboard.
@@ -686,8 +687,24 @@ export default function RoutePlanner({ routeData, setRouteData }) {
                  <div className={styles.chargeBar}>
                     <div className={styles.chargeBarFill} style={{ width: '40%' }} />
                  </div>
+                 <button className={styles.mockPayBtn} onClick={() => setQrPhase('charging_successful')}>
+                    Finish Charging
+                 </button>
+              </div>
+            ) : qrPhase === 'charging_successful' ? (
+              <div className={styles.modalBody} style={{textAlign: 'center', padding: '20px 0'}}>
+                 <div className={styles.successCircle}>
+                    <span className="material-symbols-outlined" style={{ fontSize: 32, color: 'var(--primary)' }}>check_circle</span>
+                 </div>
+                 <h3 className={styles.successMsg}>Charging Successful!</h3>
+                 <p className={styles.modalText}>
+                   Your EV is fully charged and the session has ended safely.
+                 </p>
+                 <div className={styles.chargeBar}>
+                    <div className={styles.chargeBarFill} style={{ width: '100%' }} />
+                 </div>
                  <button className={styles.mockPayBtn} onClick={() => setQrPhase('exit')}>
-                    Finish Charging & Exit
+                    Generate Exit QR & View Price
                  </button>
               </div>
             ) : (
