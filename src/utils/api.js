@@ -128,10 +128,6 @@ export async function predictEV({ soc, battery_capacity, efficiency, distance, c
   };
 }
 
-// ── Physics fallbacks ─────────────────────────────────────────────────────────
-
-
-
 export const CHARGING_STATIONS = stationsData;
 
 export const STATION_TYPES = {

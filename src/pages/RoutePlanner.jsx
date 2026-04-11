@@ -27,7 +27,7 @@ function createStationIcon(available) {
 function createLocationIcon(type) {
   const color = type === 'start' ? '#006b5c' : '#f97316';
   const svg = `<svg width="30" height="42" viewBox="0 0 24 34" xmlns="http://www.w3.org/2000/svg"><path d="M12 0C5.373 0 0 5.373 0 12C0 21 12 34 12 34C12 34 24 21 24 12C24 5.373 18.627 0 12 0Z" fill="${color}"/><circle cx="12" cy="12" r="6" fill="white"/></svg>`;
-  
+
   return L.icon({
     iconUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`,
     iconSize: [30, 42],
@@ -57,7 +57,7 @@ export default function RoutePlanner({ routeData, setRouteData }) {
   const [speed, setSpeed] = useState(80);
   const [temperature, setTemperature] = useState(25);
   const [efficiency, setEfficiency] = useState(150);
-  
+
   const [targetSoc, setTargetSoc] = useState(20);
   const [chargerPower, setChargerPower] = useState(50);
 
@@ -126,23 +126,6 @@ export default function RoutePlanner({ routeData, setRouteData }) {
     );
   };
 
-  const handleStartBlur = async () => {
-    if (!startInput.trim()) return;
-    try {
-      const coord = userGpsCoords
-        ? { ...userGpsCoords, name: 'Current Location' }
-        : await geocodePlace(startInput);
-      const stations = await findNearestStations(coord.lat, coord.lng, 5, 50);
-      if (stations.length > 0) {
-        setNearbyStations(stations);
-        setMapCenter([coord.lat, coord.lng]);
-        setMapBounds(null); // allow map to move to center
-      }
-    } catch(e) {
-      console.warn("Could not geocode on blur", e);
-    }
-  };
-
   const handlePlan = async () => {
     if (!startInput.trim() || !destInput.trim()) {
       setError('Please enter both start location and destination.');
@@ -151,7 +134,7 @@ export default function RoutePlanner({ routeData, setRouteData }) {
     setLoading(true);
     setError('');
     setResult(null);
-    setNearbyStations([]);
+    // REMOVED setNearbyStations([]) so suggestions stay on screen while calculating!
 
     try {
       const [startCoord, destCoord] = await Promise.all([
@@ -163,6 +146,14 @@ export default function RoutePlanner({ routeData, setRouteData }) {
 
       const route = await getRoute(startCoord, destCoord);
 
+      // Fetch and display stations IMMEDIATELY so the user can interact while ML backend thinks
+      const radiusKm = 50;
+      let stations = await findNearestStations(startCoord.lat, startCoord.lng, 5, radiusKm);
+      if (stations.length === 0) {
+        stations = await findNearestStations(startCoord.lat, startCoord.lng, 5);
+      }
+      setNearbyStations(stations);
+
       const mlResult = await predictEV({
         soc,
         battery_capacity: batteryCapacity,
@@ -172,13 +163,6 @@ export default function RoutePlanner({ routeData, setRouteData }) {
         target_soc: targetSoc,
         temperature,
       });
-
-      const radiusKm = 50;
-      let stations = await findNearestStations(startCoord.lat, startCoord.lng, 5, radiusKm);
-      if (stations.length === 0) {
-        stations = await findNearestStations(startCoord.lat, startCoord.lng, 5);
-      }
-      setNearbyStations(stations);
 
       const tripData = {
         start: startCoord,
@@ -194,6 +178,7 @@ export default function RoutePlanner({ routeData, setRouteData }) {
 
       setRouteData(tripData);
       setResult(tripData);
+      setShowResultPopup(true);
 
       const lats = route.geometry.map(([lat]) => lat);
       const lngs = route.geometry.map(([, lng]) => lng);
@@ -264,7 +249,6 @@ export default function RoutePlanner({ routeData, setRouteData }) {
                         setGpsStatus('');
                       }
                     }}
-                    onBlur={handleStartBlur}
                     placeholder="e.g. Chennai, Tamil Nadu"
                   />
                   <button
@@ -321,7 +305,7 @@ export default function RoutePlanner({ routeData, setRouteData }) {
 
             <div className={styles.paramGrid}>
               <div className={styles.paramCard}>
-                <span className={styles.paramLabel}>CURRENT RANGE</span>
+                <span className={styles.paramLabel}>BATTERY CAPACITY</span>
                 <div className={styles.paramValueRow}>
                   <input
                     className={styles.paramInput}
@@ -437,9 +421,9 @@ export default function RoutePlanner({ routeData, setRouteData }) {
                   <div className={`${styles.stationAvail} ${s.available ? styles.stationAvailYes : styles.stationAvailNo}`}>
                     {s.available ? 'Open' : 'Busy'}
                   </div>
-                  <button className={styles.stationSelectBtn} onClick={(e) => { 
-                    e.stopPropagation(); 
-                    setSelectedBillingStation(s); 
+                  <button className={styles.stationSelectBtn} onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedBillingStation(s);
                     setQrPhase('entry');
                     setBookingId(generateUUID());
                     setBookingTime(new Date());
@@ -605,10 +589,9 @@ export default function RoutePlanner({ routeData, setRouteData }) {
                 </div>
                 <div className={styles.statItem}>
                   <span className={styles.statLabel}>ARRIVAL SOC</span>
-                  <span className={`${styles.statValue} ${
-                    result.mlResult.arrival_soc > 20 ? styles.statGreen :
+                  <span className={`${styles.statValue} ${result.mlResult.arrival_soc > 20 ? styles.statGreen :
                     result.mlResult.arrival_soc > 10 ? styles.statOrange : styles.statRed
-                  }`}>
+                    }`}>
                     {result.mlResult.arrival_soc.toFixed(1)}<span className={styles.statUnit}>%</span>
                   </span>
                 </div>
@@ -627,10 +610,45 @@ export default function RoutePlanner({ routeData, setRouteData }) {
                 </div>
               )}
 
-              {result.mlResult.source === 'physics' && (
-                <div className={styles.sourceNote}>
-                  <span className="material-symbols-outlined" style={{ fontSize: 14 }}>info</span>
-                  <span>Physics-based estimate (ML backend unavailable)</span>
+
+
+              {/* Station Suggestions Inside Popup */}
+              {nearbyStations.length > 0 && (
+                <div className={styles.stationsPanel} style={{ marginTop: '20px', borderRadius: '12px', background: 'var(--bg-card)' }}>
+                  <div className={styles.stationsPanelHeader}>
+                    <span className="material-symbols-outlined" style={{ fontSize: 18, color: 'var(--primary)' }}>ev_station</span>
+                    <span style={{ fontWeight: '600' }}>Select a Nearby Station</span>
+                  </div>
+                  {nearbyStations.map(s => (
+                    <div key={s.id} className={styles.stationItem}>
+                      <div
+                        className={styles.stationDot}
+                        style={{
+                          background: STATION_TYPES[s.type]?.color || '#8899bb',
+                          boxShadow: `0 0 6px ${STATION_TYPES[s.type]?.color || '#8899bb'}55`,
+                        }}
+                      />
+                      <div className={styles.stationInfo}>
+                        <span className={styles.stationName}>{s.name}</span>
+                        <span className={styles.stationMeta}>
+                          {s.power} kW · {s.distance?.toFixed(1)} km away
+                        </span>
+                      </div>
+                      <div className={`${styles.stationAvail} ${s.available ? styles.stationAvailYes : styles.stationAvailNo}`}>
+                        {s.available ? 'Open' : 'Busy'}
+                      </div>
+                      <button className={styles.stationSelectBtn} style={{ background: 'var(--primary)', color: '#fff', border: 'none' }} onClick={(e) => { 
+                        e.stopPropagation();
+                        setShowResultPopup(false); 
+                        setSelectedBillingStation(s); 
+                        setQrPhase('entry');
+                        setBookingId(generateUUID());
+                        setBookingTime(new Date());
+                      }}>
+                        Select & Book
+                      </button>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
@@ -646,87 +664,87 @@ export default function RoutePlanner({ routeData, setRouteData }) {
               <span className="material-symbols-outlined">close</span>
             </button>
             <div className={styles.modalHeader}>
-               <span className="material-symbols-outlined" style={{ fontSize: 22, color: 'var(--primary)' }}>qr_code_2</span>
-               <h2>
-                 {qrPhase === 'entry' ? 'Entry Authorization' : 
-                  qrPhase === 'charging_started' ? 'Charging in Progress' : 
-                  qrPhase === 'charging_successful' ? 'Session Completed' :
-                  'Exit & Payment'}
-               </h2>
+              <span className="material-symbols-outlined" style={{ fontSize: 22, color: 'var(--primary)' }}>qr_code_2</span>
+              <h2>
+                {qrPhase === 'entry' ? 'Entry Authorization' :
+                  qrPhase === 'charging_started' ? 'Charging in Progress' :
+                    qrPhase === 'charging_successful' ? 'Session Completed' :
+                      'Exit & Payment'}
+              </h2>
             </div>
-            
+
             {qrPhase === 'entry' ? (
               <div className={styles.modalBody}>
-                 <p className={styles.modalText}>Scan at <strong>{selectedBillingStation.name}</strong> to authorize entry.</p>
-                 <div className={styles.qrWrapper}>
-                    <QRCodeCanvas 
-                       value={JSON.stringify({id: bookingId, uid: 'USR-892', sid: selectedBillingStation.id, exp: new Date(bookingTime?.getTime() + 30 * 60000).toISOString()})}
-                       size={160}
-                       level={"H"}
-                       includeMargin={true}
-                    />
-                 </div>
-                 <div className={styles.stationDetailsMini}>
-                    <span>Booking ID: {bookingId.split('-')[0].toUpperCase()}</span>
-                    <span>Reserved: {bookingTime?.toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})} (Valid 30m)</span>
-                 </div>
-                 <button className={styles.mockPayBtn} onClick={() => setQrPhase('charging_started')}>
-                    Simulate Scan & Start Charging
-                 </button>
+                <p className={styles.modalText}>Scan at <strong>{selectedBillingStation.name}</strong> to authorize entry.</p>
+                <div className={styles.qrWrapper}>
+                  <QRCodeCanvas
+                    value={JSON.stringify({ id: bookingId, uid: 'USR-892', sid: selectedBillingStation.id, exp: new Date(bookingTime?.getTime() + 30 * 60000).toISOString() })}
+                    size={160}
+                    level={"H"}
+                    includeMargin={true}
+                  />
+                </div>
+                <div className={styles.stationDetailsMini}>
+                  <span>Booking ID: {bookingId.split('-')[0].toUpperCase()}</span>
+                  <span>Reserved: {bookingTime?.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} (Valid 30m)</span>
+                </div>
+                <button className={styles.mockPayBtn} onClick={() => setQrPhase('charging_started')}>
+                  Simulate Scan & Start Charging
+                </button>
               </div>
             ) : qrPhase === 'charging_started' ? (
-              <div className={styles.modalBody} style={{textAlign: 'center', padding: '20px 0'}}>
-                 <div className={styles.successCircle} style={{borderColor: 'var(--primary)', color: 'var(--primary)'}}>
-                    <span className="material-symbols-outlined" style={{ fontSize: 32 }}>ev_charger</span>
-                 </div>
-                 <h3 className={styles.successMsg} style={{color: 'var(--primary)'}}>Charging Started!</h3>
-                 <p className={styles.modalText}>
-                   The charger at <strong>{selectedBillingStation.name}</strong> is now active. 
-                   Real-time monitoring is available in your vehicle dashboard.
-                 </p>
-                 <div className={styles.chargeBar}>
-                    <div className={styles.chargeBarFill} style={{ width: '40%' }} />
-                 </div>
-                 <button className={styles.mockPayBtn} onClick={() => setQrPhase('charging_successful')}>
-                    Finish Charging
-                 </button>
+              <div className={styles.modalBody} style={{ textAlign: 'center', padding: '20px 0' }}>
+                <div className={styles.successCircle} style={{ borderColor: 'var(--primary)', color: 'var(--primary)' }}>
+                  <span className="material-symbols-outlined" style={{ fontSize: 32 }}>ev_charger</span>
+                </div>
+                <h3 className={styles.successMsg} style={{ color: 'var(--primary)' }}>Charging Started!</h3>
+                <p className={styles.modalText}>
+                  The charger at <strong>{selectedBillingStation.name}</strong> is now active.
+                  Real-time monitoring is available in your vehicle dashboard.
+                </p>
+                <div className={styles.chargeBar}>
+                  <div className={styles.chargeBarFill} style={{ width: '40%' }} />
+                </div>
+                <button className={styles.mockPayBtn} onClick={() => setQrPhase('charging_successful')}>
+                  Finish Charging
+                </button>
               </div>
             ) : qrPhase === 'charging_successful' ? (
-              <div className={styles.modalBody} style={{textAlign: 'center', padding: '20px 0'}}>
-                 <div className={styles.successCircle}>
-                    <span className="material-symbols-outlined" style={{ fontSize: 32, color: 'var(--primary)' }}>check_circle</span>
-                 </div>
-                 <h3 className={styles.successMsg}>Charging Successful!</h3>
-                 <p className={styles.modalText}>
-                   Your EV is fully charged and the session has ended safely.
-                 </p>
-                 <div className={styles.chargeBar}>
-                    <div className={styles.chargeBarFill} style={{ width: '100%' }} />
-                 </div>
-                 <button className={styles.mockPayBtn} onClick={() => setQrPhase('exit')}>
-                    Generate Exit QR & View Price
-                 </button>
+              <div className={styles.modalBody} style={{ textAlign: 'center', padding: '20px 0' }}>
+                <div className={styles.successCircle}>
+                  <span className="material-symbols-outlined" style={{ fontSize: 32, color: 'var(--primary)' }}>check_circle</span>
+                </div>
+                <h3 className={styles.successMsg}>Charging Successful!</h3>
+                <p className={styles.modalText}>
+                  Your EV is fully charged and the session has ended safely.
+                </p>
+                <div className={styles.chargeBar}>
+                  <div className={styles.chargeBarFill} style={{ width: '100%' }} />
+                </div>
+                <button className={styles.mockPayBtn} onClick={() => setQrPhase('exit')}>
+                  Generate Exit QR & View Price
+                </button>
               </div>
             ) : (
               <div className={styles.modalBody}>
-                 <p className={styles.modalText}>Session Complete at <strong>{selectedBillingStation.name}</strong>.</p>
-                 <div className={styles.qrWrapper}>
-                    <QRCodeCanvas 
-                       value={JSON.stringify({id: bookingId, type: 'exit', energy: result?.mlResult?.energy_consumed_kwh || 45, cost: ((result?.mlResult?.energy_consumed_kwh || 45) * 15).toFixed(2), req: true})}
-                       size={160}
-                       level={"H"}
-                       includeMargin={true}
-                    />
-                 </div>
-                 <div className={styles.stationDetailsMini}>
-                    <span style={{fontSize: '14px', fontWeight: 'bold', color: 'var(--primary)'}}>
-                      Total Cost: ₹{((result?.mlResult?.energy_consumed_kwh || 45) * 15).toFixed(2)}
-                    </span>
-                    <span>Energy Consumed: {(result?.mlResult?.energy_consumed_kwh || 45).toFixed(1)} kWh</span>
-                 </div>
-                 <button className={styles.mockPayBtn} onClick={() => setSelectedBillingStation(null)}>
-                    Process Payment & Close
-                 </button>
+                <p className={styles.modalText}>Session Complete at <strong>{selectedBillingStation.name}</strong>.</p>
+                <div className={styles.qrWrapper}>
+                  <QRCodeCanvas
+                    value={JSON.stringify({ id: bookingId, type: 'exit', energy: result?.mlResult?.energy_consumed_kwh || 45, cost: ((result?.mlResult?.energy_consumed_kwh || 45) * 15).toFixed(2), req: true })}
+                    size={160}
+                    level={"H"}
+                    includeMargin={true}
+                  />
+                </div>
+                <div className={styles.stationDetailsMini}>
+                  <span style={{ fontSize: '14px', fontWeight: 'bold', color: 'var(--primary)' }}>
+                    Total Cost: ₹{((result?.mlResult?.energy_consumed_kwh || 45) * 15).toFixed(2)}
+                  </span>
+                  <span>Energy Consumed: {(result?.mlResult?.energy_consumed_kwh || 45).toFixed(1)} kWh</span>
+                </div>
+                <button className={styles.mockPayBtn} onClick={() => setSelectedBillingStation(null)}>
+                  Process Payment & Close
+                </button>
               </div>
             )}
           </div>

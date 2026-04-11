@@ -5,14 +5,10 @@ import styles from './Layout.module.css';
 const NAV_ITEMS = [
   { to: '/plan',     label: 'Plan Route',     icon: 'route' },
   { to: '/history',  label: 'History',         icon: 'history', filled: true },
-  { to: '/charging', label: 'Charging Hubs',   icon: 'ev_station' },
-  { to: '/qr',       label: 'QR Session',      icon: 'qr_code_2' },
 ];
 
 const TOP_NAV = [
   { to: '/plan',     label: 'Route Planner' },
-  { to: '/charging', label: 'Charging Stations' },
-  { to: '/qr',       label: 'QR Session' },
 ];
 
 export default function Layout({ children }) {
