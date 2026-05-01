@@ -164,6 +164,11 @@ export default function RoutePlanner({ routeData, setRouteData }) {
         temperature,
       });
 
+      if (mlResult.reachable) {
+        stations = [];
+        setNearbyStations([]);
+      }
+
       const tripData = {
         start: startCoord,
         dest: destCoord,
