@@ -45,7 +45,7 @@ export async function getRoute(start, end) {
   };
 }
 
-const ML_BASE = 'https://yasmin-tyrannous-brandi.ngrok-free.dev';
+const ML_BASE = 'https://snoozy-gaslighted-jakobe.ngrok-free.dev';
 const ML_HEADERS = { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': '1' };
 
 // ── Range/Energy prediction  (/energy/predict) ──────────────────────────────

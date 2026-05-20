@@ -289,7 +289,7 @@
   font-size: 12px;
   font-weight: 900;
   color: var(--text-muted);
-  text-transform: uppercase;
+  text-transform: none;
 }
 
 /* SOC Slider */

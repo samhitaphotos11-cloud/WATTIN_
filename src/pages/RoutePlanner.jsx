@@ -319,7 +319,7 @@ export default function RoutePlanner({ routeData, setRouteData }) {
                     onChange={e => setBatteryCapacity(Number(e.target.value))}
                     min={10} max={200}
                   />
-                  <span className={styles.paramUnit}>KWH</span>
+                  <span className={styles.paramUnit}>kWh</span>
                 </div>
               </div>
               <div className={styles.paramCard}>
